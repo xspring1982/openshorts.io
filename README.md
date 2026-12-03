@@ -13,7 +13,8 @@ MIT-licensed alternative to OpusClip.
   hosted [API and MCP server](https://openshorts.io/api) for Claude, Cursor
   and other agents.
 - **Self-hosted, free:** this repository, with Docker. No watermark, no
-  minute cap; you bring a Gemini API key (see [Quick start](#quick-start-docker)).
+  minute cap; you bring an API key for Gemini or any supported model provider
+  (see [Quick start](#quick-start-docker) and [AI model providers](docs/ai-model-providers.md)).
 
 This is the OpenShorts.io open source repository: the self-hostable
 clipping pipeline behind [OpenShorts.io](https://openshorts.io), maintained
@@ -96,11 +97,66 @@ clips, which cost $0.034. One production hour averaged **$0.022 per job**.
 Costs, limits and the A10 numbers are in
 [gpu_modal/README.md](gpu_modal/README.md).
 
-### Local LLM instead of Gemini
+### Any model provider, not just Gemini
 
-Set `LLM_BASE_URL` (Ollama, vLLM, LM Studio...) and `LLM_MODEL`. The
-transcript then never leaves your machine. Gemini is then needed only for
-layout picking and for silent videos.
+The moment picker speaks the OpenAI-compatible API and Anthropic's Messages API,
+so Gemini is a default rather than a requirement. The easiest path is the
+dashboard: open **Settings → AI model**, pick a preset (OpenAI, Anthropic,
+OpenRouter, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, NVIDIA NIM,
+Ollama, LM Studio or Custom), paste a key, and press **Test connection**. The
+choice is saved server-side (`.runtime/models.json`, `0600`, gitignored) and
+applied to every job — no `.env` edit or restart.
+
+The same thing from `.env`:
+
+```bash
+# any OpenAI-compatible endpoint
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=gsk_...
+LLM_MODEL=llama-3.3-70b-versatile
+
+# or a local model (Docker: reach the host with host.docker.internal)
+LLM_BASE_URL=http://host.docker.internal:11434/v1
+LLM_MODEL=llama3.1:8b
+```
+
+The transcript then never leaves your machine. Gemini is still used for the
+optional frame-based stages (layout picking, on-screen detection, burned-subtitle
+trimming and silent videos) when a Gemini key exists; select a vision-capable
+provider in **Settings → AI model → Advanced → Vision** to run those on the same
+key. Without one they degrade gracefully, except silent-video clipping, which
+still needs Gemini.
+
+Full reference: [docs/ai-model-providers.md](docs/ai-model-providers.md).
+The UI system introduced with this work is documented in
+[docs/ui-vercel-redesign.md](docs/ui-vercel-redesign.md).
+
+### NVIDIA NIM or any custom endpoint
+
+The picker speaks the OpenAI-compatible API, so a hosted model works with the
+same two knobs. For NVIDIA NIM (build.nvidia.com):
+
+```bash
+LLM_PROVIDER=nvidia
+NVIDIA_API_KEY=nvapi-...
+LLM_MODEL=meta/llama-3.3-70b-instruct
+```
+
+`LLM_BASE_URL` defaults to `https://integrate.api.nvidia.com/v1`; set it
+explicitly for any other provider (OpenAI, Groq, Together, OpenRouter, your
+own server). `LLM_MODEL` is whatever model id that endpoint serves
+(`NVIDIA_MODEL` works as an alias). After editing `.env`, restart the backend:
+`docker compose up -d backend`.
+Check the wiring before running a job:
+
+```bash
+docker compose exec backend python -m llm_backend --models
+docker compose exec backend python -m llm_backend --test
+```
+
+Frame-based stages (layout picker, on-screen detector, silent videos, grounded
+hooks) still use `GEMINI_API_KEY` when it is present and degrade gracefully
+when it is not.
 
 ## Configuration
 
@@ -117,9 +173,12 @@ Everything upstream documents in `.env.example` still applies. The fork adds:
 | `GEMINI_MAX_ATTEMPTS` | 8 | tries per Gemini stage call |
 | `GEMINI_FALLBACK_MODELS` | `gemini-flash-lite-latest` | comma-separated, `none` to disable |
 | `GEMINI_USAGE_FILE` | unset | path of the per-call cost log |
+| `VISION_PROVIDER` | `auto` | `auto`, `gemini` or `provider`; where the optional frame stages run |
+| `MODEL_CONFIG_FILE` | `.runtime/models.json` | server-side model settings written by Settings → AI model |
 
-The dashboard does not show the new options yet. Set them in `.env` for the
-backend, or per run on the command line.
+Model/provider settings are editable in **Settings → AI model** (self-hosted
+only). Everything else is still `.env` or a command-line flag; see
+[docs/ai-model-providers.md](docs/ai-model-providers.md).
 
 ## Limits and differences from upstream
 
@@ -132,8 +191,8 @@ backend, or per run on the command line.
 - **Audio-first jobs keep only the picked ranges.** The clip editor's
   re-render of other parts of the video reports the source as gone for those
   jobs.
-- **The new options are not in the dashboard.** They are environment
-  variables and command-line flags only.
+- **Only model/provider settings are in the dashboard.** The render, caption
+  and download options are still environment variables and command-line flags.
 - **YouTube downloads** depend on your IP, cookies and yt-dlp's current
   state, as upstream. Datacenter IPs, Modal's included, are often blocked.
 

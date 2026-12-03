@@ -37,9 +37,13 @@ def _completion(payload, usage=None):
 
 # --- activation -----------------------------------------------------------
 
+def _clear(monkeypatch, *names):
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+
+
 def test_inactive_without_a_base_url(monkeypatch):
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
-    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    _clear(monkeypatch, "LLM_BASE_URL", "LLM_PROVIDER", "NVIDIA_API_KEY", "LLM_MODEL")
     assert llm_backend.active() is False
     assert llm_backend.describe() is None
 
@@ -53,6 +57,60 @@ def test_base_url_alone_activates_and_describes(local):
 def test_explicit_gemini_provider_wins_over_base_url(local, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     assert llm_backend.active() is False
+
+
+def test_nvidia_key_alone_selects_nim(monkeypatch):
+    """No base URL: an NVIDIA key (or LLM_PROVIDER=nvidia) means NIM."""
+    _clear(monkeypatch, "LLM_BASE_URL", "LLM_PROVIDER", "LLM_MODEL")
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    assert llm_backend.active() is True
+    assert llm_backend.base_url() == llm_backend.NVIDIA_BASE_URL
+    assert llm_backend.model_name() == llm_backend.NVIDIA_DEFAULT_MODEL
+    assert llm_backend.describe() == {
+        "provider": "openai",
+        "model": llm_backend.NVIDIA_DEFAULT_MODEL,
+        "baseUrl": llm_backend.NVIDIA_BASE_URL,
+    }
+
+
+def test_custom_base_url_and_model_win_over_the_nvidia_preset(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.example.com/v1/")
+    monkeypatch.setenv("LLM_MODEL", "vendor/model-x")
+    assert llm_backend.base_url() == "https://api.example.com/v1"
+    assert llm_backend.model_name() == "vendor/model-x"
+
+
+def test_nvidia_aliases_are_honored(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    _clear(monkeypatch, "LLM_BASE_URL", "LLM_MODEL")
+    monkeypatch.setenv("NVIDIA_BASE_URL", "https://nim-proxy.example/v1/")
+    monkeypatch.setenv("NVIDIA_MODEL", "vendor/nim-model")
+    assert llm_backend.base_url() == "https://nim-proxy.example/v1"
+    assert llm_backend.model_name() == "vendor/nim-model"
+
+
+def test_nvidia_without_a_key_fails_before_the_request(monkeypatch):
+    _clear(monkeypatch, "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
+    monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+    assert llm_backend.active() is False
+    assert "NVIDIA_API_KEY" in llm_backend.configuration_error()
+    with pytest.raises(RuntimeError, match="NVIDIA_API_KEY"):
+        llm_backend._headers()
+
+
+def test_nvidia_key_is_sent_as_a_bearer_token(local, monkeypatch):
+    seen = {}
+
+    def handler(request):
+        seen["auth"] = request.headers.get("authorization")
+        return _completion({"windows": []})
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    _serve(handler, monkeypatch)
+    llm_backend.generate_json("prompt", gemini_worker.ScoreResponse)
+    assert seen["auth"] == "Bearer nvapi-test"
 
 
 # --- generate_json ---------------------------------------------------------

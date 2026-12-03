@@ -574,17 +574,17 @@ export default function Landing({ onLaunchApp }) {
       <section className="hero-blueprint relative overflow-clip border-b border-rule pt-32 pb-20 px-6">
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] gap-14 items-center">
           <div className="min-w-0">
-            <p className="eyebrow mb-6">00 · Free AI Clip Generator · Open Source</p>
+            <p className="eyebrow mb-6">00 · Free AI clip generator · Open source</p>
 
             <h1 className="hero-h1 mb-6">
-              <span className="block">free ai clip maker:</span>{' '}
+              <span className="block">Free AI clip maker:</span>{' '}
               <span className="block">long video in,</span>{' '}
               <span className="block"><em>viral shorts</em> out.</span>
             </h1>
 
             <p className="hero-description text-muted max-w-2xl mb-8 leading-relaxed lowercase">
-              paste a youtube link or upload a podcast, stream or interview. the ai picks the 3 to 15 moments worth posting,
-              reframes them to 9:16 around the people talking, and burns in the captions. ready for tiktok, reels and shorts in minutes.
+              Paste a YouTube link or upload a podcast, stream or interview. The AI picks the 3 to 15 moments worth posting,
+              reframes them to 9:16 around the people talking, and burns in the captions. Ready for TikTok, Reels and Shorts in minutes.
             </p>
 
             {/* The hero CTA is the product itself: paste a link and land in the
@@ -598,18 +598,18 @@ export default function Landing({ onLaunchApp }) {
                     type="url"
                     value={heroUrl}
                     onChange={(e) => setHeroUrl(e.target.value)}
-                    placeholder="paste a video link"
+                    placeholder="Paste a video link"
                     className="input-field pl-11"
                     aria-label="Video link"
                   />
                 </div>
                 <button type="submit" className="btn-primary whitespace-nowrap">
-                  get free clips
+                  Get free clips
                   <ArrowRight size={16} />
                 </button>
                 <button type="button" onClick={onLaunchApp} className="btn-ghost whitespace-nowrap">
                   <Upload size={16} />
-                  upload a file
+                  Upload a file
                 </button>
               </div>
             </form>
@@ -618,25 +618,25 @@ export default function Landing({ onLaunchApp }) {
                 (a card) is the whole point of the free plan. */}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-5 text-sm">
               <span className="badge-ok whitespace-nowrap">
-                <Check size={12} /> no credit card required
+                <Check size={12} /> No credit card required
               </span>
-              <span className="text-muted lowercase">first video free (up to 60 min) · then 20 min every month</span>
+              <span className="text-muted">First video free (up to 60 min) · then 20 min every month</span>
             </div>
 
             <p className="text-sm text-muted lowercase">
-              <a href="#pricing" className="underline underline-offset-2 hover:text-ink">paid plans from $12/mo</a> without watermark. prefer to run it yourself?{' '}
+              <a href="#pricing" className="underline underline-offset-2 hover:text-ink">Paid plans from $12/mo</a> without watermark. Prefer to run it yourself?{' '}
               <a
                 href="https://github.com/mutonby/openshorts"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-ink2 underline hover:text-ink transition-colors"
               >
-                self-host free on github →
+                Self-host free on GitHub →
               </a>
             </p>
 
             <p className="mt-4 text-sm text-muted lowercase">
-              works with links from{' '}
+              Works with links from{' '}
               {WORKS_WITH.map(([href, label], i) => (
                 <React.Fragment key={href}>
                   {i > 0 && ' · '}
@@ -943,7 +943,7 @@ export default function Landing({ onLaunchApp }) {
             </table>
           </div>
           <div className="mt-10">
-            <h3 className="font-display text-xl lowercase text-ink mb-4">switching from another tool?</h3>
+            <h3 className="font-display text-xl lowercase text-ink mb-4">Switching from another tool?</h3>
             <div className="flex flex-wrap gap-2">
               {SWITCHING.map(([href, label]) => (
                 <a key={href} href={href} className="px-4 py-1.5 rounded-full border border-rule text-sm lowercase text-muted hover:text-ink hover:border-brass transition-colors">
@@ -1152,7 +1152,7 @@ export default function Landing({ onLaunchApp }) {
       {/* CTA Section — final statement */}
       <section className="py-24 px-6 border-t border-rule">
         <div className="max-w-3xl mx-auto text-center">
-          <h2 className="font-display text-4xl md:text-5xl lowercase text-ink tracking-tight mb-5">start creating viral videos today.</h2>
+          <h2 className="font-display text-4xl md:text-5xl lowercase text-ink tracking-tight mb-5">Start creating viral videos today.</h2>
           <p className="text-muted mb-10 max-w-xl mx-auto leading-relaxed lowercase">first video free (up to 60 min) · then 20 min/month · no credit card, or self-host it free with docker.</p>
           <div className="flex flex-wrap items-center justify-center gap-4">
             {billingEnabled ? (
@@ -1190,7 +1190,7 @@ export default function Landing({ onLaunchApp }) {
           type="url"
           value={heroUrl}
           onChange={(e) => setHeroUrl(e.target.value)}
-          placeholder="paste a video link"
+          placeholder="Paste a video link"
           tabIndex={stickyCta ? 0 : -1}
           className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder:text-muted px-2"
           aria-label="Video link"

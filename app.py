@@ -42,6 +42,12 @@ from jsonfile import write_json_atomic
 
 load_dotenv()
 
+# Self-host model settings live in .runtime/models.json (Settings → AI model).
+# Applying them here means /api/config, resolve_gemini and every job see the
+# same provider; `.env` still wins when no settings file exists.
+import model_config
+model_config.install(os.environ)
+
 # Constants
 UPLOAD_DIR = "uploads"
 OUTPUT_DIR = "output"
@@ -200,16 +206,20 @@ async def resolve_gemini(request: Request) -> Optional[str]:
     Cloud (hosted) is PAID-ONLY: there is no BYOK for the core pipeline, so the
     ``X-Gemini-Key`` header is ignored — an entitled user (active plan or trial)
     gets the managed server key, everyone else gets ``None`` (→ 402, start trial).
-    Self-host keeps BYOK: header wins, else the env fallback.
+    Self-host keeps BYOK: the key saved in Settings wins (it is the explicit
+    server-side choice), then the ``X-Gemini-Key`` header, then ``.env``.
     """
     if BILLING_ENABLED:
         user = await _user_from_request(request)
         if managed_keys.has_active_entitlement(user):
             return managed_keys.gemini_key()
         return None
+    saved = model_config.saved_gemini_key()
+    if saved:
+        return saved
     header = request.headers.get("X-Gemini-Key")
     if header:
-        return header
+        return header.strip() or None
     return os.environ.get("GEMINI_API_KEY")
 
 
@@ -2531,6 +2541,7 @@ def _register_resumed(picked) -> int:
         # Rebuild env from scratch — the manifest holds no secrets. Managed
         # (cloud) jobs get the server key; self-host falls back to its env key.
         env = child_env()
+        model_config.apply_to_env(env)
         try:
             from cloud import proxy_ledger as _pl
             if BILLING_ENABLED and _pl.budget_exceeded_sync():
@@ -5216,7 +5227,7 @@ def _server_gemini_key():
             return managed_keys.gemini_key()
     except Exception:
         return None
-    return os.environ.get("GEMINI_API_KEY") or None
+    return model_config.gemini_key() or None
 
 
 def _remote_eligible(job_id, priority) -> bool:
@@ -5660,6 +5671,157 @@ async def get_config(response: Response):
         "localLlm": None if BILLING_ENABLED else llm_backend.describe(),
     }
 
+
+# ---- Model settings (self-host) -------------------------------------------
+# The dashboard used to keep the Gemini key in localStorage. These endpoints
+# move that choice to the server so a stale browser key cannot override a good
+# .env, and so any OpenAI-compatible / Anthropic / Gemini model can be used.
+
+def _model_settings_allowed():
+    if BILLING_ENABLED:
+        raise HTTPException(status_code=403, detail=(
+            "This deployment uses its managed model. Provider settings are "
+            "available on self-hosted installs only."))
+
+
+def _clean_api_key(value):
+    """Treat the masked placeholder as "keep the saved key"."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if "…" in value or value.startswith("•"):
+        return None
+    return value
+
+
+@app.get("/api/models")
+async def get_model_settings():
+    _model_settings_allowed()
+    return model_config.public()
+
+
+@app.post("/api/models")
+async def save_model_settings(request: Request):
+    _model_settings_allowed()
+    import providers as _providers
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Expected a JSON body.")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object.")
+
+    if body.get("reset"):
+        model_config.delete()
+        return {"ok": True, "config": model_config.public()}
+
+    patch = {}
+    provider = body.get("provider")
+    if provider is not None:
+        provider = str(provider).strip().lower()
+        if provider and not _providers.is_known(provider):
+            raise HTTPException(status_code=400, detail=f"Unknown provider: {provider}")
+        patch["provider"] = provider
+
+    if "base_url" in body and body["base_url"] is not None:
+        base = str(body["base_url"]).strip().rstrip("/")
+        if base and not re.match(r"^https?://", base):
+            raise HTTPException(status_code=400,
+                                detail="Base URL must start with http:// or https://")
+        patch["base_url"] = base
+
+    if "model" in body and body["model"] is not None:
+        patch["model"] = str(body["model"]).strip()
+
+    vision = body.get("vision")
+    if vision is not None:
+        vision = str(vision).strip().lower()
+        if vision not in model_config.VISION_CHOICES:
+            raise HTTPException(status_code=400, detail=f"Unknown vision choice: {vision}")
+        patch["vision"] = vision
+
+    if body.get("gemini_model") is not None:
+        patch["gemini_model"] = str(body["gemini_model"]).strip()
+
+    # Secrets: an absent/blank field keeps the saved key; an explicit
+    # clear_* flag removes it.
+    api_key = _clean_api_key(body.get("api_key"))
+    if api_key:
+        patch["api_key"] = api_key
+    elif body.get("clear_api_key"):
+        patch["api_key"] = ""
+
+    gemini_key = _clean_api_key(body.get("gemini_key"))
+    if gemini_key:
+        patch["gemini_key"] = gemini_key
+    elif body.get("clear_gemini_key"):
+        patch["gemini_key"] = ""
+
+    merged = dict(model_config.load())
+    merged.update(patch)
+    if merged.get("provider") == "gemini" and not (
+            (merged.get("api_key") or "").strip()
+            or (merged.get("gemini_key") or "").strip()
+            or (os.environ.get("GEMINI_API_KEY") or "").strip()):
+        raise HTTPException(status_code=400, detail=(
+            "A Gemini API key is required when Gemini is the selected provider."))
+
+    model_config.save(patch)
+    return {"ok": True, "config": model_config.public()}
+
+
+@app.post("/api/models/test")
+async def test_model_settings(request: Request):
+    _model_settings_allowed()
+    import providers as _providers
+
+    body = await request.json()
+    body = body if isinstance(body, dict) else {}
+    resolved = model_config.resolve_for_request(
+        provider_id=body.get("provider"),
+        base_url=body.get("base_url"),
+        api_key=_clean_api_key(body.get("api_key")),
+    )
+    model = (body.get("model") or "").strip()
+    if not model:
+        model = (model_config.gemini_model()
+                 if resolved["kind"] == "gemini" else resolved["model"])
+    loop = asyncio.get_event_loop()
+    result = await loop.run_in_executor(
+        None, lambda: llm_backend.probe(
+            resolved["provider"], resolved["base_url"], resolved["api_key"], model))
+    return result
+
+
+@app.post("/api/models/list")
+async def list_model_options(request: Request):
+    _model_settings_allowed()
+
+    body = await request.json()
+    body = body if isinstance(body, dict) else {}
+    resolved = model_config.resolve_for_request(
+        provider_id=body.get("provider"),
+        base_url=body.get("base_url"),
+        api_key=_clean_api_key(body.get("api_key")),
+    )
+    loop = asyncio.get_event_loop()
+
+    def _run():
+        return llm_backend.list_models(
+            base_url_override=resolved["base_url"] or None,
+            api_key=resolved["api_key"] or None,
+            provider_override=resolved["provider"],
+        )
+
+    try:
+        models = await loop.run_in_executor(None, _run)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"{type(e).__name__}: {e}"[:500])
+    models = sorted({m for m in models if m})
+    return {"models": models[:500], "count": len(models)}
+
+
 async def _probe_youtube_quality(url: str) -> dict:
     """What the source offers ({max_height, duration, ...}); {} on any failure
     (fail-open). The metering probe a moment ago already asked YouTube for
@@ -6060,12 +6222,21 @@ async def process_endpoint(
     source_end: Optional[str] = Form(None),
 ):
     api_key = await resolve_gemini(request)
-    if not api_key and not (llm_backend.active() and not BILLING_ENABLED):
-        # Self-host with an OpenAI-compatible server configured needs no
-        # Google key for the core pipeline: the moment picker runs there and
-        # the frame-based stages degrade on their own (layout_picker returns
-        # "none", silent videos fail with a message that says why).
-        raise gemini_missing_error()
+    if not api_key:
+        if BILLING_ENABLED:
+            # Cloud runs on the managed key; a missing one means no plan.
+            raise gemini_missing_error()
+        # A configured endpoint is useless without its key: fail here with the
+        # variable name instead of 20 minutes into a job.
+        config_error = llm_backend.configuration_error()
+        if config_error:
+            raise HTTPException(status_code=400, detail=config_error)
+        if not llm_backend.active():
+            # Self-host with an OpenAI-compatible server configured needs no
+            # Google key for the core pipeline: the moment picker runs there and
+            # the frame-based stages degrade on their own (layout_picker returns
+            # "none", silent videos fail with a message that says why).
+            raise gemini_missing_error()
 
     ack_flag = str(acknowledged).lower() in ("1", "true", "yes")
     force_low = str(force_low_quality).lower() in ("1", "true", "yes")
@@ -6173,10 +6344,15 @@ async def process_endpoint(
     # probe above already gets this right.
     cmd = [sys.executable, "-u", "main.py"] # -u for unbuffered
     env = child_env()
-    if api_key:
-        env["GEMINI_API_KEY"] = api_key # Override with key from request
-    else:
-        env.pop("GEMINI_API_KEY", None)  # local-LLM job: main.py must not find a stale key
+    model_config.apply_to_env(env)
+    saved_gemini = model_config.saved_gemini_key()
+    if saved_gemini:
+        env["GEMINI_API_KEY"] = saved_gemini      # Settings wins over a browser key
+    elif api_key:
+        env["GEMINI_API_KEY"] = api_key           # per-request BYOK, no server key saved
+    # else: keep the .env key inherited above. Clip selection ignores it when a
+    # chat provider is active; the frame detectors may still use it.
+    env["MODEL_CONFIG_ENV"] = "1"
     # The stdio fix above only covers this process. main.py prints an emoji on
     # its first line and configures nothing, so on a cp1252 console the child
     # still dies before it renders anything -- the server starts and every job

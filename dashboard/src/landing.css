@@ -1,26 +1,28 @@
 /* Hallmark · genre: atmospheric · macrostructure: Marquee Hero · theme: lumen (night) · design-system: design.md · designed-as-app · nav: N9 · footer: Ft5 · enrichment: filament apparatus */
 
-/* ---- hero: blueprint grid + paper emission (top-right) ---- */
+/* ---- hero: blueprint grid + a single blue emission, Vercel-style ---- */
 .hero-blueprint {
   background-image:
-    radial-gradient(55% 45% at 82% 0%, var(--color-paper-emit) 0%, transparent 70%),
+    radial-gradient(60% 50% at 50% -10%, var(--color-paper-emit) 0%, transparent 70%),
     linear-gradient(to right, var(--rule-blueprint) 1px, transparent 1px),
     linear-gradient(to bottom, var(--rule-blueprint) 1px, transparent 1px);
-  background-size: 100% 100%, 48px 48px, 48px 48px;
+  background-size: 100% 100%, 64px 64px, 64px 64px;
 }
 
 /* ---- hero headline + coral verb landmark ---- */
 .hero-h1 {
   font-family: var(--font-display);
   font-size: clamp(2.75rem, 5vw + 1rem, 5rem);
-  letter-spacing: -0.032em;
-  line-height: 1.05;
-  text-transform: lowercase;
+  letter-spacing: -0.04em;
+  line-height: 1.03;
   color: var(--color-ink);
 }
 .hero-h1 em {
   font-style: normal;
-  color: var(--color-accent-2);
+  background: linear-gradient(90deg, #007cf0 0%, #00dfd8 34%, #7928ca 68%, #ff0080 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   position: relative;
 }
 .hero-h1 em::after {
@@ -55,8 +57,8 @@
   position: absolute;
   inset: 0;
   border-radius: 18px;
-  box-shadow: 0 0 28px 2px var(--color-glow);
-  opacity: 0.4;
+  box-shadow: 0 0 40px 2px var(--color-glow);
+  opacity: 0.45;
   animation: filament-pulse var(--dur-pulse) var(--ease-out) infinite;
   pointer-events: none;
 }
@@ -66,8 +68,8 @@
   width: clamp(200px, 20vw, 260px);
   aspect-ratio: 9 / 16;
   border: 1px solid var(--color-rule-2);
-  border-radius: 18px;
-  background: color-mix(in oklab, var(--color-paper-2) 72%, var(--color-paper-3));
+  border-radius: 12px;
+  background: var(--color-paper-2);
   overflow: hidden;
 }
 .apparatus-chamber video {
@@ -87,7 +89,7 @@
   color: var(--color-ink-2);
   background: rgb(0 0 0 / 0.7);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 6px;
 }
 .apparatus-callouts {
   list-style: none;

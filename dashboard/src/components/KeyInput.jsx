@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Key, Eye, EyeOff, Check } from 'lucide-react';
+import { Key, Eye, EyeOff, Check, Cpu } from 'lucide-react';
 
-export default function KeyInput({ onKeySet, savedKey }) {
+export default function KeyInput({ onKeySet, savedKey, localLlm }) {
     const [key, setKey] = useState(savedKey || '');
     const [isVisible, setIsVisible] = useState(false);
     const [isSaved, setIsSaved] = useState(!!savedKey);
@@ -23,8 +23,22 @@ export default function KeyInput({ onKeySet, savedKey }) {
                 <div className="p-2 bg-paper3 rounded-input text-brass">
                     <Key size={18} />
                 </div>
-                <h2 className="font-display lowercase text-lg text-ink">Gemini API Key</h2>
+                <h2 className="font-display lowercase text-lg text-ink">
+                    Gemini API Key {localLlm && <span className="text-muted text-sm">(optional)</span>}
+                </h2>
             </div>
+
+            {localLlm && (
+                <div className="mb-4 rounded-input border border-rule bg-paper3/60 p-3 text-xs text-muted flex items-start gap-2">
+                    <Cpu size={14} className="text-ok mt-0.5 shrink-0" />
+                    <span>
+                        The moment picker is running on <b className="text-ink2">{localLlm.model}</b>
+                        {localLlm.baseUrl ? <> at <code className="text-ink2">{localLlm.baseUrl}</code></> : null}.
+                        A Gemini key is only needed for the frame-based extras (AI layout pick,
+                        on-screen detection, burned-subtitle trimming and silent videos).
+                    </span>
+                </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-3">
                 <div className="relative sm:flex-1">

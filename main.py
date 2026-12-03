@@ -24,6 +24,22 @@ import mediapipe as mp
 from google import genai
 from google.genai import types as genai_types
 
+# A stalled Gemini connection must not freeze a job: the SDK's default has no
+# read timeout, and one idle socket held clip selection for good (2-dec-2026).
+GEMINI_HTTP_TIMEOUT_MS = int(os.environ.get("GEMINI_HTTP_TIMEOUT_MS", "120000"))
+
+# Subtitles, layout, hooks and thumbnails each build their own client. Patch
+# the constructor once here so none of them can hang on a stalled socket.
+_GenaiClient = genai.Client
+
+
+def _genai_client_with_timeout(*args, **kwargs):
+    kwargs.setdefault("http_options", {"timeout": GEMINI_HTTP_TIMEOUT_MS})
+    return _GenaiClient(*args, **kwargs)
+
+
+genai.Client = _genai_client_with_timeout
+
 import frame_sampler
 import gpu_decode
 import gemini_worker
@@ -51,6 +67,15 @@ warnings.filterwarnings("ignore", category=UserWarning, module='google.protobuf'
 
 # Load environment variables
 load_dotenv()
+
+# Self-host model settings saved from the dashboard (Settings → AI model).
+# A server-spawned job already inherited them (MODEL_CONFIG_ENV=1), so this is
+# a no-op there and only affects `python main.py` run directly.
+try:
+    import model_config
+    model_config.apply_pending()
+except Exception:
+    pass
 
 # --- Constants ---
 # 9:16 unless OUTPUT_ASPECT / --aspect asks for another ratio (output_aspect.py).
@@ -2240,7 +2265,18 @@ def _run_gemini_stage(client, model_name, prompt, schema):
                 # OpenAI-compatible servers: model still loading, busy, or a
                 # small model that skipped a required field this time.
                 'ConnectError', 'ReadTimeout', 'RemoteProtocolError', '502', '504',
-                'validation error'))
+                'validation error',
+                # TLS / connection drops mid-response: the SDK surfaced
+                # "SSL: UNEXPECTED_EOF_WHILE_READING" on a long scoring call
+                # (3-dec) and the same payload succeeded on the next attempt.
+                'SSL', 'UNEXPECTED_EOF', 'EOF occurred', 'Connection reset',
+                'ConnectionReset', 'ServerDisconnected', 'ProtocolError',
+                'ConnectTimeout',
+                # DNS blips on the host (the container resolved through a
+                # tailnet resolver and lost it for a moment, 3-dec).
+                'name resolution', 'NameResolutionError', 'getaddrinfo',
+                'EAI_AGAIN', 'nodename nor servname',
+                'No address associated with hostname'))
             if attempt == max_attempts or not transient:
                 raise
             wait = min(40, 5 * (2 ** (attempt - 1)))
@@ -2306,7 +2342,7 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
         # Self-hosted text model: no Google key needed for this stage.
         client = None
         model_name = llm_backend.model_name()
-        print(f"\U0001f916  Analyzing with local LLM at {llm_backend.base_url()} (2-pass: score → detail)...")
+        print(f"\U0001f916  Analyzing with an OpenAI-compatible LLM at {llm_backend.base_url()} (2-pass: score → detail)...")
     else:
         print("\U0001f916  Analyzing with Gemini (2-pass: score → detail)...")
         api_key = os.getenv("GEMINI_API_KEY")
@@ -2314,7 +2350,8 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
             print("❌ Error: GEMINI_API_KEY not found in environment variables "
                   "(set it, or point LLM_BASE_URL at an OpenAI-compatible server).")
             return None
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(api_key=api_key,
+                              http_options={"timeout": GEMINI_HTTP_TIMEOUT_MS})
         model_name = os.environ.get("GEMINI_MODEL") or 'gemini-3.1-flash-lite'
     print(f"\U0001f916  Model: {model_name} | language: {language}")
 
@@ -2635,7 +2672,8 @@ def get_visual_clips(video_path, video_duration, language="en", viewer_clips=Non
         else:
             print("❌ Error: GEMINI_API_KEY not found.")
         return None
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key,
+                          http_options={"timeout": GEMINI_HTTP_TIMEOUT_MS})
     model_name = os.environ.get("GEMINI_MODEL") or 'gemini-3.1-flash-lite'
 
     # The vision path has no scoring windows to derive a count from, so the

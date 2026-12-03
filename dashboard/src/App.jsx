@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket } from 'lucide-react';
-import KeyInput from './components/KeyInput';
+import ModelSettings from './components/ModelSettings';
 import MediaInput from './components/MediaInput';
 import McpConnectCard from './components/McpConnectCard';
 import ResultCard from './components/ResultCard';
@@ -327,6 +327,21 @@ function App() {
   const [durableClips, setDurableClips] = useState({});
 
   const [apiKey, setApiKey] = useState(localStorage.getItem('gemini_key') || '');
+  // Server-side model settings (Settings → AI model). When this is configured,
+  // jobs use it and the browser key is no longer the source of truth.
+  const [modelCfg, setModelCfg] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/models');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setModelCfg(data);
+      } catch (_) { /* older server / hosted: keep BYOK behaviour */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
   // Social API State - Load encrypted or plain
   const [uploadPostKey, setUploadPostKey] = useState(() => {
     const stored = localStorage.getItem('uploadPostKey_v3');
@@ -1019,7 +1034,7 @@ function App() {
   // `keysMissing` now means "self-host BYOK keys missing" — it never fires on hosted.
   // A self-hosted server running the moment picker on a local LLM
   // (LLM_BASE_URL) does not need a Gemini key for the core pipeline.
-  const geminiOk = !!apiKey || !!localLlm;
+  const geminiOk = !!apiKey || !!localLlm || !!modelCfg?.configured;
   const keysMissing = !billingEnabled && (!geminiOk || !uploadPostKey);
   const needsPlan = billingEnabled && !isManaged;   // hosted, signed-out or no active plan/trial
 
@@ -1273,9 +1288,11 @@ function App() {
 
     try {
       let body;
-      // BYOK sends the Gemini header; managed users rely on the bearer token
-      // that apiFetch attaches automatically.
-      const headers = apiKey ? { 'X-Gemini-Key': apiKey } : {};
+      // BYOK sends the Gemini header only when the server has no key of its
+      // own; a server-side key (Settings → AI model or .env) wins, which is
+      // what stops a stale browser key from overriding a good .env.
+      const serverHasGemini = Boolean(modelCfg?.gemini?.hasKey);
+      const headers = apiKey && !serverHasGemini ? { 'X-Gemini-Key': apiKey } : {};
 
       // Advanced generation controls: only sent when the user set them, so the
       // default request stays byte-identical to the pre-feature one.
@@ -1745,9 +1762,9 @@ function App() {
                 <AlertTriangle size={12} />
                 <span className="hidden md:inline">
                   {!geminiOk && !uploadPostKey
-                    ? 'Gemini & Upload-Post keys missing'
+                    ? 'AI model & Upload-Post keys missing'
                     : !geminiOk
-                      ? 'Gemini API Key Missing'
+                      ? 'AI model not configured'
                       : 'Upload-Post API Key Missing'}
                 </span>
                 <span className="md:hidden">keys missing</span>
@@ -1765,9 +1782,9 @@ function App() {
                 <span className="font-medium text-ink">Required API keys missing.</span>{' '}
                 <span className="text-muted">
                   {!geminiOk && !uploadPostKey
-                    ? 'Set your Gemini and Upload-Post API keys to use OpenShorts.'
+                    ? 'Set an AI model and your Upload-Post API key to use OpenShorts.'
                     : !geminiOk
-                      ? 'Set your Gemini API key to use OpenShorts.'
+                      ? 'Choose an AI model in Settings to use OpenShorts.'
                       : 'Set your Upload-Post API key to use OpenShorts.'}
                 </span>
               </div>
@@ -1832,14 +1849,14 @@ function App() {
 
           {/* View: Settings */}
           {activeTab === 'settings' && (
-            <div className="h-full overflow-y-auto p-4 sm:p-8 max-w-2xl mx-auto animate-fade">
+            <div className="h-full overflow-y-auto custom-scrollbar p-4 sm:p-8 max-w-3xl mx-auto animate-fade">
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-8">
                 <div>
                   <p className="eyebrow mb-1.5">08 · SETTINGS</p>
                   <h1 className="font-display lowercase text-2xl text-ink">Settings</h1>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted mt-1">
-                  <Shield size={12} className="text-ok shrink-0" /> Privacy: keys only live in your browser (sent to backend just to process)
+                  <Shield size={12} className="text-ok shrink-0" /> Privacy: model keys stay on your server (self-host)
                 </div>
               </div>
               {/* Self-hosted installs have no account page, so the agent
@@ -1890,7 +1907,10 @@ function App() {
                 </div>
               ) : (
                 <>
-              <KeyInput onKeySet={setApiKey} savedKey={apiKey} />
+              <ModelSettings
+                initialApiKey={apiKey}
+                onSaved={(cfg) => setModelCfg(cfg)}
+              />
 
               <div className="card p-4 sm:p-6 mt-8">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -2270,7 +2290,7 @@ function App() {
                 <div className="space-y-2.5 sm:space-y-4">
                   <p className="eyebrow hidden sm:block">01 · CLIP GENERATOR</p>
                   <h1 className="font-display lowercase text-3xl sm:text-4xl md:text-5xl text-ink">
-                    Create Viral Shorts
+                    Create <span className="text-gradient">Viral Shorts</span>
                   </h1>
                   <p className="text-muted text-[15px] sm:text-lg leading-snug sm:leading-normal max-w-sm sm:max-w-none mx-auto">
                     Drop your long-form video below to instantly generate viral clips with AI.
@@ -2729,14 +2749,16 @@ function App() {
       >
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            OpenShorts needs both a <strong className="text-ink2">Gemini</strong> API key and an <strong className="text-ink2">Upload-Post</strong> API key. Both have free tiers.
+            {localLlm
+              ? <>The moment picker runs on <strong className="text-ink2">{localLlm.model}</strong>. An <strong className="text-ink2">Upload-Post</strong> API key is still required to publish; a Gemini key is optional for frame-based extras.</>
+              : <>OpenShorts needs both a <strong className="text-ink2">Gemini</strong> API key and an <strong className="text-ink2">Upload-Post</strong> API key. Both have free tiers.</>}
           </p>
 
           {/* Gemini block */}
           <div className={`rounded-input p-4 space-y-2 border ${!apiKey ? 'border-rule2' : 'border-rule opacity-70'}`}>
             <p className="text-xs font-medium text-ink flex items-center gap-2">
               {apiKey ? <Check size={12} className="text-ok" /> : <AlertTriangle size={12} className="text-warn" />}
-              Gemini API Key {apiKey && <span className="text-ok">— set</span>}
+              Gemini API Key {apiKey ? <span className="text-ok">— set</span> : localLlm ? <span className="text-muted">— optional</span> : null}
             </p>
             {!apiKey && (
               <>
