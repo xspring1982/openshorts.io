@@ -2115,6 +2115,19 @@ def clear_transcript_checkpoint(output_dir):
 CLIP_RETRY_PAUSE_SECONDS = float(os.environ.get("CLIP_RETRY_PAUSE_SECONDS", "10"))
 
 
+def pinned_framing(clip):
+    """Fork: render_clip arguments for a pick with a ``framing``: "follow"
+    (stay on one person), "wide", or a number, the centre of a fixed crop as a
+    fraction of the source width. Anything else leaves the scene classifier in
+    charge, which takes a speaker in front of a crowd for a group shot."""
+    want = clip.get("framing")
+    if isinstance(want, (int, float)) and not isinstance(want, bool) and 0 <= want <= 1:
+        # Every scene of the clip; indices past the last one are ignored.
+        return {"crop_overrides": {i: float(want) for i in range(100)}}
+    layout = {"follow": "TRACK", "wide": "WIDE"}.get(want) if isinstance(want, str) else None
+    return {"force_strategy": layout} if layout else {}
+
+
 def clip_render_order(shorts):
     """Indices of ``shorts`` best-first by ``predicted_score`` (ties and
     unscored clips keep their original order, after the scored ones)."""
@@ -3147,8 +3160,10 @@ if __name__ == '__main__':
                     # permanent: paying could not remove it from clips already
                     # made. Each worker writes only its own clip dict, so the
                     # re-dump after the pool is race-free.
+                    # Fork: picks given with --clips may pin a clip's framing.
                     success = render_clip(clip_temp_path, clip_final_path, output_format,
-                                          subtitle_band=source_subtitle_band)
+                                          subtitle_band=source_subtitle_band,
+                                          **pinned_framing(clip))
                     if success:
                         print(f"   🎞️ Clip {i+1} framed")
                     deliver_path = clip_final_path

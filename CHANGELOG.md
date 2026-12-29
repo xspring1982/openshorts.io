@@ -7,12 +7,18 @@ Versions follow [Semantic Versioning](https://semver.org/); dates are UTC.
 ## [Unreleased]
 
 ### Fixed
+- The image builds again: mediapipe 0.10.14 was removed from PyPI, so 0.10.15
+  is pinned (two upstream commits of 2026-12-14).
 - Dockerfile: the Deno `COPY --from` uses a digest-only reference, which
   Modal's image builder accepts (it refuses tag plus digest). Same image.
 - gpu_modal: default Modal names are `openshorts-oss-*`, so a deploy cannot
   replace an existing app called `openshorts-gpu` in the same workspace.
 
 ### Added
+- `skills/clip-video`: Claude Code clips a video with this pipeline and picks
+  the moments itself, so no LLM API key is needed.
+- `main.py --clips`: a pick may set `framing` to `follow`, `wide` or a fixed
+  crop position (0-1).
 - gpu_modal: `MAX_SOURCE_MINUTES` as a run setting.
 - gpu_modal/README.md: a run measured with this repository (A10, GPU
   transcription included): 3 clips in 111 s, about $0.027 of Modal.
